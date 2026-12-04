@@ -30,6 +30,12 @@ function _init()
    info={"digs tunnels! hold x and","down, left/right, or up.","water floods the tunnel!"}},
  }
  cartdata("superanimals2_andy")
+ lvl=1
+ -- the order the bad guys get the
+ -- animal powers in (snail first),
+ -- and a colour for each animal
+ ord={4,1,2,3,5,6,7,8}
+ pcs={10,11,14,4,5,13,6,9}
  -- who picked what. p1 is yellow,
  -- p2 is pink
  pcol={10,14}
@@ -45,7 +51,9 @@ end
 
 -- the ground starts at row gr
 gr=9
-level={
+-- odd levels use the first map,
+-- even levels the second
+levels={{
  "................................................................................................",
  "............b.................b...........................b.......................b.............",
  "............................................b.........................b.........................",
@@ -61,9 +69,26 @@ level={
  "######oooooooo########ooooooo#################oooooooooo########################ooooooooo#######",
  "######oo*oouoo########oooouoo#################ooouooouoo########################ooooouooo#######",
  "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-}
+},{
+ "................................................................................................",
+ "..........b.......................................b.....................................b.......",
+ ".........................b............................................b.........................",
+ "..................b...................b.........*...............................b...............",
+ ".........................................................b......................................",
+ "..............................................................*.................................",
+ "................*.............................................s...........................D.....",
+ "............................*................................sss.........................ssss...",
+ "..P.....m..............c...s..m...m.....m.............c..m..sssss..m....m......c..m.*...ssssss..",
+ "############wwsswwssww########iiiiiiii######wwsswwssww############iiiiiiiiiiii##################",
+ "############wwwwwwwwww######################wwwwwwwwww##########################################",
+ "################################################################################################",
+ "##############################ooooooooooo###############ooooooooooo#############oooooooo########",
+ "##############################ooooo*oouoo###############oooouoouooo#############oooouooo########",
+ "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+}}
 
 function load_level()
+ local level=levels[(lvl-1)%2+1]
  mw=#level[1]
  tiles={} mons={} flags={} stars={}
  for r=0,14 do
@@ -71,13 +96,20 @@ function load_level()
   for c=0,mw-1 do
    local ch=sub(level[r+1],c+1,c+1)
    local x,y=c*8,r*8
-   if ch=="m" then
-    add(mons,{kind=1,x=x,y=y,w=8,h=8,vx=-0.4})
-    ch="."
-   elseif ch=="u" then
-    -- underground monster
-    add(mons,{kind=1,x=x,y=y,w=8,h=8,vx=-0.4,ug=true})
-    ch="o"
+   if ch=="m" or ch=="u" then
+    -- u is an underground monster
+    local m={kind=1,x=x,y=y,w=8,h=8,vx=-0.4,ug=ch=="u",t=flr(rnd(120)),face=-1}
+    -- from level 2 the bad guys get
+    -- animal powers, one more animal
+    -- each level. from level 10 they
+    -- turn super, one at a time
+    local n=min(lvl-1,8)
+    if n>0 then
+     local k=n-#mons%n
+     m.pw=chars[ord[k]].name m.pc=pcs[ord[k]] m.pow=k<=lvl-9
+    end
+    add(mons,m)
+    ch=m.ug and "o" or "."
    elseif ch=="b" then
     add(mons,{kind=2,x=x,y=y,ox=x,oy=y,w=8,h=6,t=rnd()})
     ch="."
@@ -248,7 +280,7 @@ end
 function zap(a)
  for i=#mons,1,-1 do
   local m=mons[i]
-  if overlap(a,m) then
+  if overlap(a,m) and not m.hide then
    poof(m.x+4,m.y+4,{2,8,14})
    deli(mons,i)
    sfx(3)
@@ -258,6 +290,50 @@ function zap(a)
   boss.stun=90
   sfx(3)
  end
+end
+
+-- the bad guys' fire, rainbows
+-- and punches hurt the players
+function hurtbox(a)
+ for p in all(ps) do
+  if state=="play" and not safe(p) and overlap(a,p) then lose_life(p) end
+ end
+end
+
+-- fire in front of e. powered up
+-- it goes all the way to the edge
+-- of the screen, like a rainbow
+function fire(e)
+ local mx=e.face>0 and e.x+e.w or e.x
+ local len=26
+ if e.pow then len=e.face>0 and camx+128-mx or mx-camx end
+ for i=1,len/9 do
+  add(parts,{x=mx,y=e.y+3,vx=e.face*len*(0.4+rnd(0.6))/10,vy=rnd(1)-0.5,
+   c=rnd({8,9,10}),t=6+rnd(8)})
+ end
+ return {x=e.face>0 and mx or mx-len,y=e.y-3,w=len,h=e.h+6}
+end
+
+-- a rainbow. powered up: a giant
+-- one that goes through walls
+function shoot(e,vx,vy,bad)
+ local k=e.pow and 2 or 1
+ add(beams,{x=e.face>0 and e.x+e.w or e.x-12*k,y=e.y+4-2*k,w=12*k,h=6*k,
+  vx=vx,vy=vy,big=e.pow,bad=bad})
+ sfx(2)
+end
+
+-- a punch. powered up: it sends
+-- out a shock wave
+function fist(e)
+ local r=e.pow and 28 or 12
+ local a={x=e.face>0 and e.x+e.w or e.x-r,y=e.y,w=r,h=e.h}
+ if e.pow then
+  add(parts,{x=e.face>0 and a.x+12 or a.x+r-12,y=e.y+rnd(e.h),
+   vx=e.face*2,vy=0,c=rnd({7,10}),t=8})
+ end
+ smash(a)
+ return a
 end
 
 function _update()
@@ -286,6 +362,9 @@ function _update()
   -- finish by accident
   endt+=1
   if endt>75 and (btnp(4) or btnp(5) or btnp(4,1) or btnp(5,1)) then
+   -- win: on to the next level.
+   -- lose: try this one again
+   if state=="win" then lvl+=1 end
    state="select"
   end
  end
@@ -361,10 +440,11 @@ function update_player(p)
  -- power up stars make your power
  -- stronger until you get hurt.
  -- they are invisible! and they
- -- stay there for your buddy
+ -- get used up
  for s in all(stars) do
   if not p.pow and overlap(p,s) then
    p.pow=true
+   del(stars,s)
    sfx(8)
    poof(s.x+4,s.y+4,{10,9,7})
    msg="super "..c.name.."!" msgt=50
@@ -374,9 +454,11 @@ function update_player(p)
   state="win" winner=p
   sfx(8)
   -- best time is kept on the cart
-  best=dget(0)
+  -- a best time for every level
+  local slot=(lvl-1)%64
+  best=dget(slot)
   newbest=best==0 or timer<best
-  if newbest then dset(0,timer) best=timer end
+  if newbest then dset(slot,timer) best=timer end
   return
  end
  -- left behind off the screen:
@@ -547,29 +629,18 @@ function powers(p,c)
   p.fire=false
   if btn(5,p.n) and p.fuel>0 then
    p.fire=true
-   -- powered up: the fire goes
-   -- twice as far and lasts longer
-   local far=p.pow and 2 or 1
-   p.fuel-=1/far
+   -- powered up: the fire lasts
+   -- longer (and goes far, see fire)
+   p.fuel-=p.pow and 0.5 or 1
    if p.fuel%6==0 then sfx(1) end
-   local mx=p.face>0 and p.x+p.w or p.x
-   zap({x=p.face>0 and mx or mx-26*far,y=p.y-3,w=26*far,h=p.h+6})
-   for i=1,3*far do
-    add(parts,{x=mx,y=p.y+3,vx=p.face*(1.5+rnd(2))*far,vy=rnd(1)-0.5,
-     c=rnd({8,9,10}),t=6+rnd(8)})
-   end
+   zap(fire(p))
   elseif not btn(5,p.n) then
    p.fuel=min(40,p.fuel+0.5)
   end
  elseif n=="unicorn" then
   if btnp(5,p.n) and p.cool<=0 then
-   -- powered up: a giant rainbow
-   -- that goes through walls
-   local k=p.pow and 2 or 1
-   add(beams,{x=p.face>0 and p.x+p.w or p.x-12*k,y=p.y+4-2*k,w=12*k,h=6*k,
-    vx=4*p.face,vy=btn(2,p.n) and -2.5 or 0,big=p.pow})
+   shoot(p,4*p.face,btn(2,p.n) and -2.5 or 0)
    p.cool=15
-   sfx(2)
   end
  elseif n=="gorilla" then
   if btnp(5,p.n) and p.cool<=0 then
@@ -580,16 +651,7 @@ function powers(p,c)
   -- it is out
   if p.punch>0 then
    p.punch-=1
-   -- powered up: the punch sends
-   -- out a shock wave
-   local r=p.pow and 28 or 12
-   local a={x=p.face>0 and p.x+p.w or p.x-r,y=p.y,w=r,h=p.h}
-   if p.pow then
-    add(parts,{x=p.face>0 and a.x+12 or a.x+r-12,y=p.y+rnd(p.h),
-     vx=p.face*2,vy=0,c=rnd({7,10}),t=8})
-   end
-   zap(a)
-   smash(a)
+   zap(fist(p))
   end
  elseif n=="fox" then
   dig(p)
@@ -744,37 +806,92 @@ end
 function update_mons()
  for m in all(mons) do
   if m.kind==1 then
-   -- walkers turn at walls, edges
-   -- and water
-   local sp=m.vx
-   if tile_at(m.x+4,m.y+9)=="i" then sp*=0.5 end
-   local nx=m.x+sp
-   local foot=sp>0 and nx+7 or nx
-   if blocked(m,nx,m.y) or not is_solid(tile_at(foot,m.y+9)) then
-    m.vx=-m.vx
-   else
-    m.x=nx
-   end
+   walker(m)
   else
    -- bats swoop around
    m.t+=0.008
    m.x=m.ox+sin(m.t)*16
    m.y=m.oy+sin(m.t*2.3)*6
   end
-  for p in all(ps) do
-   if not safe(p) and overlap(m,p) then
-    lose_life(p)
-    if state!="play" then return end
-   end
+  if not m.dug then hurtbox(m) end
+ end
+end
+
+-- walkers turn at walls, edges
+-- and water. m.pw is the animal
+-- power they have (m.pow: super).
+-- they use it for a bit, then
+-- walk for a bit (cyc)
+function walker(m)
+ local n,k,d=m.pw,m.pow and 2 or 1,sgn(m.vx)
+ m.t+=1
+ m.face=d
+ local cyc=m.t%120
+ local on=abs(m.x-camx-60)<76
+ -- the player they go after
+ local q=ps[1]
+ if (q.out or q.bub) and ps[2] then q=ps[2] end
+ if n=="eagle" then
+  -- flies after you, then rests
+  if on and cyc<80 then
+   local dx,dy=sgn(q.x-m.x)*0.3*k,sgn(q.y-m.y)*0.3*k
+   if not blocked(m,m.x+dx,m.y) then m.x+=dx end
+   if not blocked(m,m.x,m.y+dy) then m.y+=dy end
+   m.vx=dx
+  end
+  return
+ end
+ local sp=n=="cheetah" and 0.5+k*0.5 or 0.4
+ local ice=tile_at(m.x+4,m.y+9)=="i"
+ if ice then sp*=0.5 end
+ -- penguin: zooms on ice (super:
+ -- everywhere)
+ if n=="penguin" and (ice or m.pow) then sp=1.5 end
+ -- fox: digs under the ground
+ -- where nothing can touch it and
+ -- comes after you
+ m.dug=n=="fox" and cyc>70
+ if m.dug then
+  sp=0.5+k*0.4
+  if cyc==71 then m.vx=sgn(q.x-m.x)*0.4 d=sgn(m.vx) end
+ end
+ -- snail: hides in its shell
+ m.hide=m.dug or (n=="snail" and cyc>80)
+ if on and cyc>=60 then
+  if n=="dragon" and cyc<90 then
+   hurtbox(fire(m))
+   if cyc%6==0 then sfx(1) end
+  elseif n=="unicorn" and cyc==60 then
+   shoot(m,d*2,0,true)
+  elseif n=="gorilla" and cyc<70 then
+   hurtbox(fist(m))
   end
  end
+ local nx=m.x+d*sp
+ if m.hide and not m.dug then
+  -- a snail in its shell falls off
+  -- the wall (a super one holds on)
+  if not m.pow then m.cl=false end
+ elseif blocked(m,nx,m.y) then
+  -- snail: climbs up walls
+  if n=="snail" and m.y>16 and not blocked(m,m.x,m.y-1) then
+   m.y-=0.3*k m.cl=true
+  else
+   m.vx=-m.vx
+  end
+ elseif not m.cl and not is_solid(tile_at(d>0 and nx+7 or nx,m.y+9)) then
+  m.vx=-m.vx
+ else
+  m.x=nx m.cl=false
+ end
+ if not m.cl and not blocked(m,m.x,m.y+1) then m.y=flr(m.y)+1 end
 end
 
 function update_beams()
  for i=#beams,1,-1 do
   local b=beams[i]
   b.x+=b.vx b.y+=b.vy
-  zap(b)
+  if b.bad then hurtbox(b) else zap(b) end
   if (not b.big and blocked(b,b.x,b.y)) or b.x<camx-30 or b.x>camx+148 or b.y<-10 then
    deli(beams,i)
   end
@@ -790,13 +907,8 @@ function update_boss()
  end
  if b.stun>0 then b.stun-=1 else b.x+=bspd end
  b.y=22+sin(timer/240)*16
- for p in all(ps) do
-  if not safe(p) and overlap(b,p) then
-   lose_life(p)
-   if state!="play" then return end
-  end
- end
- if b.x+8>=gem.x+6 then
+ hurtbox(b)
+ if state=="play" and b.x+8>=gem.x+6 then
   state="over"
   overmsg="the boss got the ultra diamond!"
   sfx(7)
@@ -836,9 +948,26 @@ function _draw()
  for m in all(mons) do
   local f=flr(t()*4)%2
   if m.kind==1 then
-   if m.ug then pal(2,4) pal(8,9) end
-   sspr(80+f*8,32,8,8,m.x,m.y,8,8,m.vx>0)
-   pal()
+   if m.dug then
+    -- a fox bad guy under the ground
+    circfill(m.x+4,m.y+8,3,4)
+    pset(m.x+rnd(8),m.y+4+rnd(3),9)
+   elseif m.hide then
+    sspr(52,32,8,7,m.x,m.y+1)
+   else
+    -- each power has its own colour
+    if m.ug then pal(2,4) pal(8,9) end
+    if m.pc then pal(2,m.pc) end
+    sspr(80+f*8,32,8,8,m.x,m.y,8,8,m.vx>0)
+    pal()
+    if m.pw=="eagle" then
+     line(m.x,m.y+4,m.x-4,m.y+f*5,6)
+     line(m.x+7,m.y+4,m.x+11,m.y+f*5,6)
+    end
+   end
+   if m.pow and rnd()<0.3 then
+    add(parts,{x=m.x+rnd(8),y=m.y+rnd(8),vx=0,vy=-0.4,c=10,t=8})
+   end
   else
    sspr(80+f*8,40,8,6,m.x,m.y)
   end
@@ -864,7 +993,7 @@ function _draw()
   local who=#ps>1 and "p"..(winner.n+1) or "you"
   box(who.." got the ultra diamond!",
    "time "..secs(timer).."   best "..secs(best),
-   newbest and "new best time!" or "","z: play again")
+   newbest and "new best time!" or "","z: on to level "..(lvl+1))
  elseif state=="over" then
   box(overmsg,"time "..secs(timer),"","z: try again")
  end
@@ -979,7 +1108,8 @@ function draw_player(p)
  -- the fox and the eagle have
  -- beams from their eyes that
  -- point at the hidden power ups
- if (n=="fox" or n=="eagle") and not p.bub then
+ -- (until they have one)
+ if (n=="fox" or n=="eagle") and not p.bub and not p.pow then
   local ex,ey=x+p.face*(n=="fox" and 6 or 2),y-(n=="fox" and 7 or 8)
   for s in all(stars) do
    if abs(s.x+4-ex)<90 then
@@ -1056,8 +1186,13 @@ end
 -- carousel: the animal in the
 -- middle is the one you get
 function draw_select()
- cprint("super animals 2",1,7)
- cprint("race the boss to the diamond!",8,1)
+ cprint("super animals 2 - level "..lvl,1,7)
+ local l="race the boss to the diamond!"
+ if lvl>1 then
+  l="bad guys get "..(lvl>9 and "super " or "")
+   ..chars[ord[min(lvl>9 and lvl-9 or lvl-1,8)]].name.." power"
+ end
+ cprint(l,8,1)
  for k=1,2 do
   local s,y=sels[k],k*52-36
   rectfill(0,y,127,y+6,1)
@@ -1194,11 +1329,11 @@ bb3bbbb344454444666656667c777c77111111115888800000000000000000000000000000000000
 00000000000000000000000000000000000000000000000000020020000000000000000000002002000000000000000000000000000000000000000000000000
 __label__
 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
-ccccccccccccccccccccccccccccccccccc77c7c7c777c777c777ccccc777c77cc777c777c777c7cccc77ccccc777ccccccccccccccccccccccccccccccccccc
-cccccccccccccccccccccccccccccccccc7ccc7c7c7c7c7ccc7c7ccccc7c7c7c7cc7cc777c7c7c7ccc7ccccccccc7ccccccccccccccccccccccccccccccccccc
-cccccccccccccccccccccccccccccccccc777c7c7c777c77cc77cccccc777c7c7cc7cc7c7c777c7ccc777ccccc777ccccccccccccccccccccccccccccccccccc
-cccccccccccccccccccccccccccccccccccc7c7c7c7ccc7ccc7c7ccccc7c7c7c7cc7cc7c7c7c7c7ccccc7ccccc7ccccccccccccccccccccccccccccccccccccc
-cccccccccccccccccccccccccccccccccc77ccc77c7ccc777c7c7ccccc7c7c7c7c777c7c7c7c7c777c77cccccc777ccccccccccccccccccccccccccccccccccc
+ccccccccccccccc77c7c7c777c777c777ccccc777c77cc777c777c777c7cccc77ccccc777ccccccccccccc7ccc777c7c7c777c7ccccccc77cccccccccccccccc
+cccccccccccccc7ccc7c7c7c7c7ccc7c7ccccc7c7c7c7cc7cc777c7c7c7ccc7ccccccccc7ccccccccccccc7ccc7ccc7c7c7ccc7cccccccc7cccccccccccccccc
+cccccccccccccc777c7c7c777c77cc77cccccc777c7c7cc7cc7c7c777c7ccc777ccccc777ccccc777ccccc7ccc77cc7c7c77cc7cccccccc7cccccccccccccccc
+cccccccccccccccc7c7c7c7ccc7ccc7c7ccccc7c7c7c7cc7cc7c7c7c7c7ccccc7ccccc7ccccccccccccccc7ccc7ccc777c7ccc7cccccccc7cccccccccccccccc
+cccccccccccccc77ccc77c7ccc777c7c7ccccc7c7c7c7c777c7c7c7c7c777c77cccccc777ccccccccccccc777c777cc7cc777c777ccccc777ccccccccccccccc
 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 cccccc111c111cc11c111ccccc111c1c1c111ccccc111cc11cc11cc11ccccc111cc11ccccc111c1c1c111ccccc11cc111c111c111cc11c11cc11ccc1cccccccc
