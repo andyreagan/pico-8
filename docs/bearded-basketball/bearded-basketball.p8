@@ -1,7 +1,7 @@
 pico-8 cartridge // http://www.pico-8.com
 version 42
 __lua__
--- bearded basketballs
+-- bearded basketball
 -- idea and art: abel
 -- code and sounds: claude
 
@@ -43,6 +43,7 @@ function _init()
  conf={}
  pops={}
  msgt=0
+ nply=nply or 1
 end
 
 function dist(ax,ay,bx,by)
@@ -64,6 +65,9 @@ end
 
 function newgame()
  score={0,0}
+ -- who is played by a person
+ human={true,nply==2}
+ ctl={}
  pops={}
  ps={}
  for t=1,2 do
@@ -129,12 +133,13 @@ function give(p)
  ball.t=0
  p.hold=0
  p.safe=45
- if p.team==1 then
-  me=p
- elseif ball.team~=2 then
-  me=nearest(1,p.x,p.y)
+ local t=p.team
+ local o=3-t
+ if human[t] then ctl[t]=p end
+ if human[o] and ball.team~=t then
+  ctl[o]=nearest(o,p.x,p.y)
  end
- ball.team=p.team
+ ball.team=t
 end
 
 function loose(x,y,vx,vy)
@@ -144,7 +149,11 @@ function loose(x,y,vx,vy)
  ball.t=0
  ball.x=x ball.y=y
  ball.vx=vx ball.vy=vy
- me=nearest(1,x,y)
+ for t=1,2 do
+  if human[t] then
+   ctl[t]=nearest(t,x,y)
+  end
+ end
 end
 
 function movep(p,vx,vy)
@@ -216,7 +225,7 @@ end
 
 function ai(p)
  local t=p.team
- local sp=t==1 and 1 or pinksp()
+ local sp=human[t] and 1 or pinksp()
  local own=ball.own
  if ball.st=="loose" then
   if nearest(t,ball.x,ball.y)==p then
@@ -245,7 +254,7 @@ function ai(p)
  goto_(p,m.x+(hx-m.x)/d*10,
   m.y+(hoopy-m.y)/d*10,sp)
  -- pink tries to steal
- if t==2 and own==m
+ if not human[t] and own==m
   and m.safe==0 and p.cd==0
   and dist(p.x,p.y,m.x,m.y)<13
  then
@@ -272,10 +281,10 @@ end
 -- who to pass to: the way you
 -- are pushing, or the most
 -- open teammate
-function pick(dx,dy)
+function pick(me,dx,dy)
  local best,bs=nil,-999
  for i=1,3 do
-  local q=tp(1,i)
+  local q=tp(me.team,i)
   if q~=me then
    local s
    if dx~=0 or dy~=0 then
@@ -299,14 +308,17 @@ function pass(p,to)
  ball.x=p.x
  ball.y=p.y-6
  sfx(3)
- if to.team==1 then me=to end
+ if human[to.team] then
+  ctl[to.team]=to
+ end
 end
 
 function shoot(p)
  local t=p.team
  local hx=hoopx[3-t]
  local d=dist(p.x,p.y,hx,hoopy)
- local g=t==2
+ local hs,hb=human[t],human[3-t]
+ local g=hb
  for q in all(ps) do
   if q.team~=t and
    dist(q.x,q.y,p.x,p.y)<16 then
@@ -315,6 +327,7 @@ function shoot(p)
  end
  local side=rnd()<0.5 and -1 or 1
  sh={team=t,p=p,d=d,g=g,
+  hs=hs,hb=hb,
   bx=64+side*(8+d*0.25),
   by=120,vx=0,vy=0,t=0,
   ph="aim",et=0,
@@ -322,8 +335,13 @@ function shoot(p)
   wind=(rnd(2)-1)*(0.01+d*0.0003),
   err=(rnd(2)-1)*(6+d*0.2),
   kx=64-side*30,kt=rnd()}
- if t==1 and g then sh.wait=90 end
- if t==2 then
+ if hs then
+  if g then sh.wait=90 end
+  -- person against person:
+  -- the blocker starts in the
+  -- middle
+  if hb then sh.kx=64 end
+ else
   sh.wait=12+flr(rnd(14))
   sh.wind=0
  end
@@ -336,50 +354,69 @@ function upd_play()
   return
  end
  tt+=1
- local dx,dy=0,0
- if btn(0) then dx-=1 end
- if btn(1) then dx+=1 end
- if btn(2) then dy-=1 end
- if btn(3) then dy+=1 end
- if dx~=0 and dy~=0 then
-  dx*=0.7 dy*=0.7
+ local inp={}
+ for t=1,2 do
+  if human[t] then
+   local c,pl=ctl[t],t-1
+   local dx,dy=0,0
+   if btn(0,pl) then dx-=1 end
+   if btn(1,pl) then dx+=1 end
+   if btn(2,pl) then dy-=1 end
+   if btn(3,pl) then dy+=1 end
+   if dx~=0 and dy~=0 then
+    dx*=0.7 dy*=0.7
+   end
+   local sp=1.3
+   if ball.own==c then sp=1.15 end
+   movep(c,dx*sp,dy*sp)
+   inp[t]={dx,dy}
+  end
  end
- local sp=1.3
- if ball.own==me then sp=1.15 end
- movep(me,dx*sp,dy*sp)
  for p in all(ps) do
   if p.sw>0 then p.sw-=1 end
   if p.cd>0 then p.cd-=1 end
   if p.safe>0 then p.safe-=1 end
-  if p~=me and state=="play" then
+  if p~=ctl[1] and p~=ctl[2]
+   and state=="play" then
    ai(p)
   end
  end
  if state~="play" then return end
- local own=ball.own
- if own then own.hold+=1 end
- if own==me then
-  if btnp(4) then
-   pass(me,pick(dx,dy))
-  elseif btnp(5) then
-   shoot(me)
-   return
-  end
- elseif ball.team~=1 then
-  if btnp(4) then
-   me=nearest(1,ball.x,ball.y,me)
-  end
-  if btnp(5) and me.cd==0 then
-   me.sw=10
-   me.cd=25
-   sfx(3)
-   if own and
-    dist(me.x,me.y,own.x,own.y)<14
-    and own.safe==0
-    and rnd()<0.35 then
-    sfx(4)
-    pop("steal!",me.x,me.y-16,12)
-    give(me)
+ if ball.own then
+  ball.own.hold+=1
+ end
+ for t=1,2 do
+  if human[t] then
+   local me,pl=ctl[t],t-1
+   local own=ball.own
+   if own==me then
+    if btnp(4,pl) then
+     pass(me,pick(me,inp[t][1],
+      inp[t][2]))
+    elseif btnp(5,pl) then
+     shoot(me)
+     return
+    end
+   elseif ball.team~=t then
+    if btnp(4,pl) then
+     ctl[t]=nearest(t,ball.x,
+      ball.y,me)
+     me=ctl[t]
+    end
+    if btnp(5,pl) and me.cd==0 then
+     me.sw=10
+     me.cd=25
+     sfx(3)
+     if own and
+      dist(me.x,me.y,own.x,own.y)<14
+      and own.safe==0
+      and rnd()<0.35 then
+      sfx(4)
+      pop("steal!",me.x,me.y-16,
+       tcol[t])
+      give(me)
+     end
+    end
    end
   end
  end
@@ -452,18 +489,20 @@ function upd_shot()
  s.t+=1
  -- the defender
  if s.g and s.ph~="end" then
-  if s.team==1 then
+  if s.hb then
+   local pl=2-s.team
+   if btn(0,pl) then s.kx-=1 end
+   if btn(1,pl) then s.kx+=1 end
+   s.kx=mid(14,s.kx,114)
+  else
    s.kt+=0.008+score[1]*0.0003
    s.kx=64+sin(s.kt)*36
-  else
-   if btn(0) then s.kx-=1 end
-   if btn(1) then s.kx+=1 end
-   s.kx=mid(14,s.kx,114)
   end
  end
  if s.ph=="aim" then
-  if s.t>=s.wait or (s.team==1
-   and s.t>6 and btnp(5)) then
+  if s.t>=s.wait or (s.hs
+   and s.t>10
+   and btnp(5,s.team-1)) then
    s.ph="fly"
    s.vy=-3.27
    sfx(9)
@@ -472,9 +511,10 @@ function upd_shot()
  end
  if s.ph=="fly" then
   local ax=0
-  if s.team==1 then
-   if btn(0) then ax-=0.07 end
-   if btn(1) then ax+=0.07 end
+  if s.hs then
+   local pl=s.team-1
+   if btn(0,pl) then ax-=0.07 end
+   if btn(1,pl) then ax+=0.07 end
   elseif s.by<64 or s.vy>0 then
    local want=mid(-1.5,
     (64+s.err-s.bx)*0.06,1.5)
@@ -560,6 +600,11 @@ end
 function _update()
  if state=="title" then
   tt+=1
+  if btnp(0) or btnp(1)
+   or btnp(2) or btnp(3) then
+   nply=3-nply
+   sfx(2)
+  end
   if btnp(4) or btnp(5) then
    newgame()
   end
@@ -657,11 +702,13 @@ function draw_guy(p)
   end
   draw_ball(p.x+p.face*6,p.y-1-h)
  end
- if p==me then
+ local mc=p==ctl[1] and 10
+  or p==ctl[2] and 7
+ if mc then
   local y=p.y-17+bob-(tt%16<8 and 1 or 0)
-  line(p.x-3,y-2,p.x+2,y-2,10)
-  line(p.x-2,y-1,p.x+1,y-1,10)
-  line(p.x-1,y,p.x,y,10)
+  line(p.x-3,y-2,p.x+2,y-2,mc)
+  line(p.x-2,y-1,p.x+1,y-1,mc)
+  line(p.x-1,y,p.x,y,mc)
  end
 end
 
@@ -701,6 +748,9 @@ function draw_hud()
  local h="\142swap \151steal"
  if state=="play" and ball.team==1 then
   h="\142pass \151shoot"
+ end
+ if human[2] then
+  h="first to 23"
  end
  local w=print(h,0,-20)
  print(h,64-w/2,2,7)
@@ -760,19 +810,22 @@ function draw_shot()
   else
    bigprint("blocked!",98,8)
   end
- elseif s.team==1 then
-  if s.ph=="aim" then
-   cprint("\151 shoot",92,7,1)
-  end
-  cprint("\139\145 guide the ball",
-   101,7,1)
-  if abs(s.wind)>0.012 then
-   print(s.wind<0 and "\139 wind"
-    or "wind \145",2,12,6)
-  end
  else
-  cprint("\139\145 block the shot!",
-   101,7,1)
+  if s.hs then
+   local h="\139\145 guide the ball"
+   if s.ph=="aim" then
+    h="\151 shoot  \139\145 guide"
+   end
+   cprint(h,92,tcol[s.team],1)
+   if abs(s.wind)>0.012 then
+    print(s.wind<0 and "\139 wind"
+     or "wind \145",2,12,6)
+   end
+  end
+  if s.hb then
+   cprint("\139\145 block the shot!",
+    101,tcol[ht],1)
+  end
  end
 end
 
@@ -785,7 +838,7 @@ function draw_title()
  rectfill(8,12,119,46,1)
  rect(8,12,119,46,10)
  bigprint("bearded",15,10)
- bigprint("basketballs",26,9)
+ bigprint("basketball",26,9)
  cprint("3 v 3  by abel",39,7)
  cprint("blue shoots in the pink hoop",
   52,12,1)
@@ -794,9 +847,10 @@ function draw_title()
   70,7,1)
  cprint("defense: \142swap \151steal",
   112,7,1)
- if tt%30<20 then
-  cprint("press \151 to play",121,10,1)
- end
+ local s=nply==1 and "1 player"
+  or "2 players"
+ cprint("\139 "..s.." \145  \151 play",
+  121,tt%30<20 and 10 or 9,1)
 end
 
 function draw_end()
@@ -810,7 +864,10 @@ function draw_end()
  bigprint(tname[w].." wins!",30,tcol[w])
  cprint(score[1].." to "..score[2],
   46,7,1)
- if state=="over" then
+ if human[2] then
+  cprint(tname[w].." scored 23 times!",
+   98,10,1)
+ elseif state=="over" then
   cprint("so close! try again",98,7,1)
  else
   cprint("you scored 23 times!",98,10,1)
@@ -931,16 +988,16 @@ fff7fff9a111111111111111111111111111aa11aa11aa111111aa11aa11aa11aa11aa11aa11aa11
 fff7fff9a111111111111111111111111111aaaaaa11aaaaaa11aa11aa11aa11aa11aaaaaa11aaaaaa11aaaaaa11111111111111111111111111111afff97fff
 99979999a111111111111111111111111111aaaaaa11aaaaaa11aa11aa11aa11aa11aaaaaa11aaaaaa11aaaaaa11111111111111111111111111111afff97fff
 fff7fff9a11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111afff97fff
-fff7fff9a11111111111999999119999991111999911991199119999991199999911999999119999991199111111991111111199991111111111111a99997fff
-fff7fff9a11111111111999999119999991111999911991199119999991199999911999999119999991199111111991111111199991111111111111afff97fff
-fff7cccca11111111111991199119911991199111111991199119911111111991111991199119911991199111111991111119911111111111111111aeeee7fff
-fff7ff9fa11111111111991199119911991199111111991199119911111111991111991199119911991199111111991111119911111111111111111afff97fff
-fff7ff9fa11111111111999911119999991199999911999911119999111111991111999911119999991199111111991111119999991111111111111afff97fff
-fff7ff9fa11111111111999911119999991199999911999911119999111111991111999911119999991199111111991111119999991111111111111af9ff7ff9
-9997999fa11111111111991199119911991111119911991199119911111111991111991199119911991199111111991111111111991111111111111affff7fff
-fff7ff99a11111111111991199119911991111119911991199119911111111991111991199119911991199111111991111111111991111111111111affff7fff
-fff7ff9fa11111111111999999119911991199991111991199119999991111991111999999119911991199999911999999119999111111111111111affff7fff
-fff7ff9fa11111111111999999119911991199991111991199119999991111991111999999119911991199999911999999119999111111111111111affff7fff
+fff7fff9a11111111111111199999911999999111199991199119911999999119999991199999911999999119911111199111111111111111111111a99997fff
+fff7fff9a11111111111111199999911999999111199991199119911999999119999991199999911999999119911111199111111111111111111111afff97fff
+fff7cccca11111111111111199119911991199119911111199119911991111111199111199119911991199119911111199111111111111111111111aeeee7fff
+fff7ff9fa11111111111111199119911991199119911111199119911991111111199111199119911991199119911111199111111111111111111111afff97fff
+fff7ff9fa11111111111111199991111999999119999991199991111999911111199111199991111999999119911111199111111111111111111111afff97fff
+fff7ff9fa11111111111111199991111999999119999991199991111999911111199111199991111999999119911111199111111111111111111111af9ff7ff9
+9997999fa11111111111111199119911991199111111991199119911991111111199111199119911991199119911111199111111111111111111111affff7fff
+fff7ff99a11111111111111199119911991199111111991199119911991111111199111199119911991199119911111199111111111111111111111affff7fff
+fff7ff9fa11111111111111199999911991199119999111199119911999999111199111199999911991199119999991199999911111111111111111affff7fff
+fff7ff9fa11111111111111199999911991199119999111199119911999999111199111199999911991199119999991199999911111111111111111affff7fff
 fff7f99fa11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111affff7fff
 fff7f9ffa11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111aff997999
 fff7ffffa11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111aff9f7fff
@@ -1024,15 +1081,15 @@ fff7ff99999999ff1171717111711171117171117171111711111177111771117177717171711111
 fff7ff9fffff9fff11777177717111777171717711777111111111177777117711777171717111111117777711771117117771717177711ffff9fffff99f7fff
 fff7ff9fffff9fff11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111fff99fffff9ff7fff
 fff7f99fffff9fff11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111fff9ffffff9ff7fff
-fff7f9ffffff9ffffffffffff9ffff1111111111111111111111111111111111111111111111111111111111111111111fffff9fffff9ffffff9fffff9ff7fff
-99979999ffffffff9999999fffff9f1111111111111111111111111111111111111111111111111111111111111111111999999fffffffffffffffffffff7fff
-fff7fff999999999ffffff9999999f11aaa1aaa1aaa11aa11aa111111aaaaa111111aaa11aa11111aaa1a111aaa1a1a11fffff99ffffffffffffffffffff7fff
-fff7fff9ffffff9fffffff9fffff9f11a1a1a1a1a111a111a1111111aa1a1aa111111a11a1a11111a1a1a111a1a1a1a11fffff9fffffffffffffffffffff7fff
-fff7fff9999999ffffffff9fffff9f11aaa1aa11aa11aaa1aaa11111aaa1aaa111111a11a1a11111aaa1a111aaa1aaa11fffff9fffffffffffffffffffff7fff
-fff7ff99ffff9ffffffff99fffff9911a111a1a1a11111a111a11111aa1a1aa111111a11a1a11111a111a111a1a111a11ffff99fffffffffffffffffffff7fff
-fff77777777777777777777777777711a111a1a1aaa1aa11aa1111111aaaaa1111111a11aa111111a111aaa1a1a1aaa117777777777777777777777777777fff
-ffffff9fffff9fffffffffffffffff1111111111111111111111111111111111111111111111111111111111111111111ffffffffffffff9fffffffffff9ffff
-ffffff9fffff9fffffffff9999999f1111111111111111111111111111111111111111111111111111111111111111111fffff99fffffff9fffffffffff9ffff
+fff7f9ffffff9f111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111ff9fffff9ff7fff
+99979999ffffff111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111fffffffffff7fff
+fff7fff9999999111aaaaa111111aaa11111aaa1a111aaa1a1a1aaa1aaa11aa111111aaaaa11111111111aaaaa111111aaa1a111aaa1a1a11fffffffffff7fff
+fff7fff9ffffff11aaa11aa1111111a11111a1a1a111a1a1a1a1a111a1a1a1111111aa11aaa111111111aa1a1aa11111a1a1a111a1a1a1a11fffffffffff7fff
+fff7fff999999911aa111aa11111aaa11111aaa1a111aaa1aaa1aa11aa11aaa11111aa111aa111111111aaa1aaa11111aaa1a111aaa1aaa11fffffffffff7fff
+fff7ff99ffff9f11aaa11aa11111a1111111a111a111a1a111a1a111a1a111a11111aa11aaa111111111aa1a1aa11111a111a111a1a111a11fffffffffff7fff
+fff77777777777111aaaaa111111aaa11111a111aaa1a1a1aaa1aaa1a1a1aa1111111aaaaa11111111111aaaaa111111a111aaa1a1a1aaa11777777777777fff
+ffffff9fffff9f111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111ffffffffff9ffff
+ffffff9fffff9f111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111ffffffffff9ffff
 
 __map__
 595a5b5c595a5b5c595a5b5c595a5b5c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
