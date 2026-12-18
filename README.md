@@ -10,6 +10,7 @@ since 2026 [Claude Code](https://claude.com/claude-code) writes most of the code
 
 | Game | | Play |
 |---|---|---|
+| Nail Computer | A wiring puzzle: relays into gates, gates into an adder, then one bit of memory | [play](https://andyreagan.github.io/pico-8/nail-computer/) |
 | Dave Digger Bot | Dig for diamonds, throw chickens at the bots | [play](https://andyreagan.github.io/pico-8/dave-digger-bot/) |
 | Bunny Quest | Find the axe and sword, beat the turtles, catch the bunny | [play](https://andyreagan.github.io/pico-8/bunny-quest/) |
 | Super Animals | Five animals with powers race the boss to the ultra diamond | [play](https://andyreagan.github.io/pico-8/super-animals/) |
@@ -34,6 +35,8 @@ The first game is written up in [Dave Digger Bot](https://andyreagan.com/2026-06
   no label get one rendered headless from the game's first screen
 - `tools/site.py` — writes `docs/index.html` and the cover images
 - `tools/label_png.py` — a cart's label as a PNG
+- `tools/test_nail_computer.py` — headless test for Nail Computer: solves every
+  level from an answer key and plays level 1 through the cursor
 - `.claude/skills/pico8-kids-games/` — how we make the games with Claude:
   the workflow, the PICO-8 gotchas, and how the kids' art, sounds and ideas
   get turned into a game
