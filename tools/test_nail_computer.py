@@ -2,7 +2,7 @@
 """Headless test for carts/nail-computer.p8.
 
 Runs the cart's own code in PICO-8 (-x) with a test appended: every level
-starts unsolved, the answer key below solves it, and level 1 is also solved
+starts unsolved, the answer key below solves it, and the nand level is also solved
 through the cursor the way a player would. Screens are saved as PNGs (and as rows of palette digits, the format of a
 cart's __label__) when a directory is given.
 
@@ -42,10 +42,15 @@ end
 
 -- answer key, one per level
 local sol={
+ function(a) lamp(1,o(a)) end,
+ function(a)
+  lamp(1,o(g("relay",50,34,o(g("+",30,16)),o(a)),1))
+ end,
+ function(a,b) lamp(1,o(g("relay",50,34,o(b),o(a)),2)) end,
  function(a,b)
-  local r=g("on",30,14,o(a),o(b))
-  local p=g("+",36,44)
-  lamp(1,o(g("off",66,26,o(r),o(p))))
+  local r=g("relay",24,10,o(b),o(a))
+  local p=g("+",40,70)
+  lamp(1,o(g("relay",70,40,o(p),o(r,2)),1))
  end,
  function(a) lamp(1,o(g("nand",50,30,o(a),o(a)))) end,
  function(a,b) lamp(1,o(g("not",70,30,o(g("nand",34,28,o(a),o(b)))))) end,
@@ -108,14 +113,15 @@ for i=1,#lvs do
  ok(pass,"level "..i.." answer passes")
  printh("level "..i.." "..lname.." pass="..tostr(pass).." parts="..(#nodes-#ins-#outs))
  st="play" cx,cy=60,paly-6 findhot() shot("play"..i)
- if i==7 then
-  -- the picture on the cart: 1+0+1
-  ins[1].v[1]=1 ins[3].v[1]=1 settle() cx,cy=100,60 shot("cover")
+ if lname=="nand" then
+  -- the picture on the cart
+  ins[1].v[1]=1 settle() cx,cy=100,70 shot("cover")
+  ins[2].v[1]=1 settle() shot("nand11")
  end
 end
 
--- level 1 through the cursor
-loadlv(1) st="play"
+-- nand through the cursor
+loadlv(4) st="play"
 local function at(x,y) cx,cy=x,y end
 local function O() play(true,false) end
 local function X() play(false,true) end
@@ -133,18 +139,19 @@ local function join(a,ak,b,bk)
  ok(mode==nil and b.s[bk] and b.s[bk].n==a,"joined")
 end
 local a,b,l=ins[1],ins[2],outs[1]
-local r=take(1,40,20)
-local f=take(2,75,30)
-local p=take(3,44,50)
+local r=take(1,40,22)
+local f=take(1,78,46)
+local p=take(2,44,70)
 ok(#nodes==6,"three parts on the board")
-join(a,1,r,1) join(b,1,r,2)
+ok(r.w==31 and r.h==25,"a relay is drawn big")
+join(b,1,r,1) join(a,1,r,2)
 ok(won==0,"not solved halfway")
 -- wire the other way round: pin first, then source
-at(pin(f,false,1)) O() at(pin(r,true,1)) O()
-ok(f.s[1] and f.s[1].n==r,"joined backwards")
-join(p,1,f,2)
+at(pin(f,false,2)) O() at(pin(r,true,2)) O()
+ok(f.s[2] and f.s[2].n==r,"joined backwards")
+join(p,1,f,1)
 join(f,1,l,1)
-ok(pass and won==1,"level 1 solved by hand")
+ok(pass and won==1,"nand solved by hand")
 shot("solved")
 X() ok(won==2,"x stays on the level")
 -- switches
@@ -153,23 +160,23 @@ at(a.x+2,a.y+4) X() at(b.x+2,b.y+4) X()
 ok(l.v[1]==0,"lamp off with both on")
 shot("lit")
 -- cut a wire, lamp goes dark for a=b=1 either way; table must fail
-at(pin(f,false,2)) X()
-ok(f.s[2]==nil and not pass,"cut a wire")
-join(p,1,f,2)
+at(pin(f,false,1)) X()
+ok(f.s[1]==nil and not pass,"cut a wire")
+join(p,1,f,1)
 ok(pass,"rejoined")
 -- delete a part: its wires go too
-at(r.x+6,r.y+6) X()
-ok(#nodes==5 and f.s[1]==nil and not pass,"deleted a part")
+at(r.x+10,r.y+3) X()
+ok(#nodes==5 and f.s[2]==nil and not pass,"deleted a part")
 -- carry a part to the parts row to bin it
 at(p.x+4,p.y+4) O() at(60,paly+4) O()
 ok(#nodes==4,"binned a part")
 -- solving moves on and unlocks
 loadlv(1) st="play" sol[1](unpack(ins)) dirty=true play(false,false)
-ok(won==1 and maxlv==2,"unlocked level 2")
+ok(won==1 and maxlv==5,"solving nand by hand unlocked level 5")
 O()
 ok(lv==2 and st=="intro","next level")
 -- memory keeps its state between frames
-loadlv(12) st="play" sol[12](unpack(ins))
+loadlv(#lvs) st="play" sol[#lvs](unpack(ins))
 local s,d,q=ins[1],ins[2],outs[1]
 local function set(n,v) n.v[1]=v play(false,false) end
 set(d,1) set(s,1) set(s,0) set(d,0)
