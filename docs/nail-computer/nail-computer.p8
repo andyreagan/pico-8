@@ -7,7 +7,7 @@ __lua__
 -- then one bit of memory
 
 -- label,name,in pins,out pins
-tdef="+,power,,out|relay,relay,in;coil,top;bottom|nand,nand,a;b,out|not,not,a,out|and,and,a;b,out|or,or,a;b,out|xor,xor,a;b,out|add,half adder,a;b,c;s|add3,full adder,a;b;c,c;s|sel,select,s;a;b,out"
+tdef="+,power,,out|relay,relay,in;coil,top;bottom|nand,nand,a;b,out|not,not,a,out|and,and,a;b,out|or,or,a;b,out|xor,xor,a;b,out|add,half adder,a;b,c;s|add3,full adder,a;b;c,c;s|select,select,s;a;b,out"
 
 -- what each part does, in
 -- the same order as tdef
@@ -36,8 +36,8 @@ lvs=split([[wire|a|out|01|||🅾️ on a pin, then on another/pin, joins them wi
 relay|a|out|10|relay;+||this is a relay: a switch/worked by a magnet.//when its coil (orange) is on,/the magnet pulls the arm down/from the top contact to the/bottom one.//+ is always on.//light the lamp when a is off.
 relay 2|a;b|out|0001|relay;+||the arm can carry a switch/in place of +.//light the lamp only when a/and b are both on.
 nand|a;b|out|1110|relay;+||now use two relays.//light the lamp unless a and b/are both on.
-not|a|out|10|nand||you made a nand. it is a part/now, in the bottom row.//light the lamp when a is off.
-and|a;b|out|0001|nand;not||light the lamp only when a/and b are both on.
+not|a|out|10|nand||you made a nand. it is a part/now, in the bottom row.//🅾️ twice on a part looks/inside it.//light the lamp when a is off.
+and|a;b|out|0001|nand;not||light the lamp only when a/and b are both on.//all, in the bottom right,/shows every relay in the/machine.
 or|a;b|out|0111|nand;not;and||light the lamp when a or b/or both are on.
 xor|a;b|out|0110|nand;not;and;or||light the lamp when exactly/one of a and b is on.
 add|a;b|c;s|0001;0110|xor;and;or;not;nand||add a and b. the answer is a/2-bit number: c is the twos/digit and s is the ones.
@@ -46,7 +46,21 @@ add3|a;b;c|c;s|00010111;01101001|add;or;xor;and||add three bits: a, b and a/carr
 select|s;a;b|out|00100111|nand;not;and;or||s picks which wire reaches/the lamp: a when s is off,/b when s is on.
 1 of 4|a;b|d0;d1;d2;d3|1000;0100;0010;0001|not;and||a and b make a number from 0/to 3. a is the ones digit and/b is the twos.//light only the lamp with that/number.
 hold|set;rst|q|11001100|or;and;not|10001000;00100010|memory. a wire can loop back/from a part into itself.//set turns the lamp on and it/stays on. rst turns it off.//the table now runs left to/right in time.
-latch|st;d|q|11100011|sel|10010010;11000110|while st (store) is on, q/copies d. while st is off, q/keeps what it had.]],"\n",false)
+latch|st;d|q|11100011|select|10010010;11000110|while st (store) is on, q/copies d. while st is off, q/keeps what it had.]],"\n",false)
+
+-- a built-in answer for each
+-- part, to look inside one
+-- you did not build this time.
+-- written by tools/
+-- test_nail_computer.py
+bpdef=[[nand|=,0,0,6,1;relay,24,10,2,1,1,1;+,40,70;relay,70,40,5,1,4,2
+not|=,0,0,3,1;nand,50,30,1,1,1,1
+and|=,0,0,5,1;nand,34,28,1,1,2,1;not,70,30,4,1
+or|=,0,0,6,1;not,34,14,1,1;not,34,50,2,1;nand,70,30,4,1,5,1
+xor|=,0,0,6,1;or,36,14,1,1,2,1;nand,36,50,1,1,2,1;and,74,30,4,1,5,1
+add|=,0,0,5,1;=,0,0,6,1;and,50,14,1,1,2,1;xor,50,46,1,1,2,1
+add3|=,0,0,8,1;=,0,0,7,2;add,28,12,1,1,2,1;add,54,34,6,2,3,1;or,84,14,6,1,7,1
+select|=,0,0,8,1;not,26,8,1,1;and,52,10,5,1,2,1;and,52,44,1,1,3,1;or,84,28,6,1,7,1]]
 
 function sp(s,d)
  if(s=="") return {}
@@ -66,25 +80,174 @@ end
 function _init()
  cartdata("andyreagan_nail_computer")
  poke(0x5f2d,1) -- mouse
- types={}
+ types,lvof,bps,stack={},{},{},{}
  for i,s in ipairs(sp(tdef,"|")) do
   local p=sp(s,",")
   types[p[1]]={ln=p[2],ip=sp(p[3]),op=sp(p[4]),f=fns[i]}
  end
+ -- the level that builds
+ -- each part
+ for i,l in ipairs(lvs) do
+  local t=sp(l,"|")[1]
+  if(types[t] and t!="relay") lvof[t]=i
+ end
+ for l in all(split(bpdef,"\n",false)) do
+  local p=sp(l,"|")
+  if(p[1]) bps[p[1]]=p[2]
+ end
+ allc={t="all",x=110,w=17}
  maxlv=mid(1,dget(0),#lvs)
  sel=maxlv
  st="title"
  cx,cy,spd,omb=64,40,1,0
  omx,omy=stat(32),stat(33)
  menuitem(1,"clear board",function()
-  if(lv) loadlv(lv) st="play"
+  if(lv) unwind() loadlv(lv) st="play"
  end)
  menuitem(2,"pick a level",function()
   st="title"
  end)
 end
 
--- a part on the board
+-- looking inside a part
+-- swaps the whole board for
+-- the part's own. these are
+-- the globals that make up
+-- a board
+keys=split"lv,lname,nodes,ins,outs,tin,want,pal,sy,paly,seq,ncase,text,won,pass,res,look,crumb,dirty"
+
+function push()
+ local s={}
+ for k in all(keys) do s[k]=_ENV[k] end
+ return add(stack,s)
+end
+
+function pop()
+ local s=deli(stack)
+ for k in all(keys) do _ENV[k]=s[k] end
+ mode,hot,hk,hp=nil
+ return s
+end
+
+function unwind()
+ while(#stack>0) pop()
+ look,mach,zd=false
+end
+
+-- the board as a string:
+-- type,x,y then a part
+-- number and pin for each
+-- input. lamps are "="
+function ser()
+ local ix,o={},""
+ for i,n in ipairs(nodes) do ix[n]=i end
+ for n in all(nodes) do
+  if not n.term or n.ni>0 then
+   if(o!="") o..=";"
+   o..=n.term and "=,0,0" or n.t..","..n.x..","..n.y
+   for k=1,n.ni do
+    local s=n.s[k]
+    o..=","..(s and ix[s.n] or 0)..","..(s and s.k or 0)
+   end
+  end
+ end
+ return o
+end
+
+-- and back again, onto a
+-- freshly loaded level
+function apply(str)
+ local es,li={},0
+ for e in all(sp(str)) do
+  local p,n=split(e)
+  if p[1]=="=" then
+   li+=1
+   n=outs[li]
+  else
+   n=mk(p[1],p[2],p[3])
+  end
+  add(es,{n,p})
+ end
+ for e in all(es) do
+  local n,p=unpack(e)
+  for k=1,n.ni do
+   local m=nodes[p[2+k*2]]
+   if(m) n.s[k]={n=m,k=p[3+k*2]}
+  end
+ end
+end
+
+-- swap to the inside of
+-- part n, with its switches
+-- set the way n's inputs are
+function lookin(n)
+ local c,a=(look and crumb or lname)..">"..n.t,n.a or {}
+ push().zn=n
+ loadlv(lvof[n.t],true)
+ apply(bps[n.t])
+ for k,i in ipairs(ins) do i.v[1]=a[k] or 0 end
+ look,won,crumb,pal=true,2,c,{}
+ runtests()
+end
+
+function zoomin(n)
+ zn,zt,zd=n,0,1
+ sfx(1)
+end
+
+function zoomout()
+ zn,zt,zd=pop().zn,6,-1
+ sfx(0)
+end
+
+function zstep()
+ zt+=zd
+ if(zt>=6) lookin(zn) zd=nil
+ if(zt<=0) zd=nil
+end
+
+-- every part under part t,
+-- all the way down, each
+-- with its own board
+function build(t)
+ push()
+ loadlv(lvof[t],true)
+ apply(bps[t])
+ local i={nodes=nodes,ins=ins,outs=outs,kids={}}
+ for n in all(i.nodes) do
+  if(lvof[n.t]) i.kids[n]=build(n.t)
+ end
+ pop()
+ return i
+end
+
+-- set a built part's
+-- switches and run it and
+-- everything inside it
+function feed(i,a)
+ for k,n in ipairs(i.ins) do n.v[1]=a[k] or 0 end
+ settle(i.nodes)
+ for n,c in pairs(i.kids) do feed(c,n.a or {}) end
+end
+
+-- call f for every relay
+function walk(i,f)
+ for n in all(i.nodes) do
+  if(n.t=="relay") f(n)
+  if(i.kids[n]) walk(i.kids[n],f)
+ end
+end
+
+function showall()
+ mtree={}
+ for n in all(nodes) do
+  if(lvof[n.t]) mtree[n]=build(n.t)
+ end
+ mach,mcount=true,0
+ walk({nodes=nodes,kids=mtree},function() mcount+=1 end)
+ sfx(1)
+end
+
 function mk(t,x,y)
  local d=types[t]
  local n={t=t,d=d,x=x,y=y,s={},v={},ni=#d.ip,no=#d.op,f=d.f,w=#t*4+5}
@@ -107,7 +270,7 @@ function term(t,k,c,o)
  })
 end
 
-function loadlv(i)
+function loadlv(i,quiet)
  lv=i
  local p=sp(lvs[i],"|")
  lname=p[1]
@@ -139,7 +302,7 @@ function loadlv(i)
  mode,hot,hk,hp=nil
  won=0
  dirty=false
- runtests()
+ if(not quiet) runtests()
 end
 
 function nextlv()
@@ -160,10 +323,10 @@ end
 
 -- run every part until
 -- nothing changes
-function settle()
+function settle(ns)
  for i=1,24 do
   local ch=false
-  for n in all(nodes) do
+  for n in all(ns or nodes) do
    local a={}
    for k=1,n.ni do
     local s=n.s[k]
@@ -227,18 +390,19 @@ function findhot()
    for k=1,(o==1 and n.no or n.ni) do
     local x,y=pin(n,o==1,k)
     local d=abs(x-cx)+abs(y-cy)
-    if(d<bd) bd,hot,hk,ho=d,n,k,o==1
+    if(d<bd and (n.term or not mach)) bd,hot,hk,ho=d,n,k,o==1
    end
   end
  end
  if(hot) return
  for n in all(nodes) do
-  if(cx>=n.x and cx<n.x+n.w and cy>=n.y and cy<n.y+n.h) hot=n
+  if(cx>=n.x and cx<n.x+n.w and cy>=n.y and cy<n.y+n.h and (n.term or not mach)) hot=n
  end
  if cy>=paly and cy<sy-1 then
   for p in all(pal) do
-   if(cx>=p.x and cx<p.x+p.w) hp=p
+   if(cx>=p.x and cx<p.x+p.w and not mach) hp=p
   end
+  if(cx>=allc.x) hp=allc
  end
 end
 
@@ -251,7 +415,7 @@ function _update()
  if st=="title" then
   if(btnp(0)) sel=max(1,sel-1)
   if(btnp(1)) sel=min(maxlv,sel+1)
-  if(o) loadlv(sel) st="intro"
+  if(o) unwind() loadlv(sel) st="intro"
  elseif st=="intro" then
   if(o) st="play"
  elseif st=="end" then
@@ -265,7 +429,11 @@ function _update()
   else
    spd=1
   end
-  play(o,x)
+  if zd then
+   zstep()
+  else
+   play(o,x)
+  end
  end
 end
 
@@ -275,10 +443,37 @@ function play(o,x)
   if(o) nextlv()
   return
  end
+ if look or mach then
+  -- nothing can be changed
+  -- in here but the switches
+  findhot()
+  if x and hot and hot.term and hot.no>0 then
+   hot.v[1]=1-hot.v[1]
+   sfx(0)
+  elseif mach then
+   if(o or x) mach=false sfx(0)
+  elseif o and hp==allc then
+   showall()
+  elseif o and hot and lvof[hot.t] then
+   zoomin(hot)
+  elseif x then
+   zoomout()
+  end
+  settle()
+  if mach then
+   for n,i in pairs(mtree) do feed(i,n.a or {}) end
+  end
+  return
+ end
  if mode=="carry" then
-  cn.x=mid(23,flr(cx)-cn.w\2,105-cn.w)
-  cn.y=flr(cy)-cn.h\2
-  if o or x then
+  cn.x=mid(23,flr(cx-gx),105-cn.w)
+  cn.y=flr(cy-gy)
+  if o and cx==px and cy==py and lvof[cn.t] then
+   -- pressed twice without
+   -- moving: look inside
+   mode=nil
+   zoomin(cn)
+  elseif o or x then
    if x or cy>=paly then
     kill(cn)
    else
@@ -308,9 +503,13 @@ function play(o,x)
    elseif hot and not hot.term then
     mode="carry"
     cn=hot
+    gx,gy,px,py=cx-hot.x,cy-hot.y,cx,cy
+   elseif hp==allc then
+    showall()
    elseif hp then
     mode="carry"
     cn=mk(hp.t,cx,cy)
+    gx,gy,px=cn.w\2,cn.h\2
    end
    sfx(0)
   elseif x then
@@ -332,6 +531,9 @@ function play(o,x)
  if dirty and not mode then
   dirty=false
   runtests()
+  -- keep the answer, to
+  -- look inside the part
+  if(pass and lvof[lname]==lv) bps[lname]=ser()
   if pass and won==0 then
    won=1
    sfx(2)
@@ -443,31 +645,39 @@ function _draw()
   pc("bit of memory from relays.",57,7)
   pc("\142 back to the start",100,5)
  else
-  -- wires: dark ones first
-  for p=0,1 do
-   for m in all(nodes) do
-    for k=1,m.ni do
-     local s=m.s[k]
-     if s and (s.n.v[s.k] or 0)==p then
-      local x1,y1=pin(s.n,true,s.k)
-      local x2,y2=pin(m,false,k)
-      wire(x1,y1,x2,y2,p*5+5,k,max(s.n.y+s.n.h,m.y+m.h)+k)
+  if mach then
+   drawall()
+  else
+   -- wires: dark ones first
+   for p=0,1 do
+    for m in all(nodes) do
+     for k=1,m.ni do
+      local s=m.s[k]
+      if s and (s.n.v[s.k] or 0)==p then
+       local x1,y1=pin(s.n,true,s.k)
+       local x2,y2=pin(m,false,k)
+       wire(x1,y1,x2,y2,p*5+5,k,max(s.n.y+s.n.h,m.y+m.h)+k)
+      end
      end
     end
    end
+   if mode=="wire" then
+    local x,y=pin(wn,wo,wk)
+    line(x,y,cx,cy,7)
+   end
+   foreach(nodes,drawn)
   end
-  if mode=="wire" then
-   local x,y=pin(wn,wo,wk)
-   line(x,y,cx,cy,7)
-  end
-  foreach(nodes,drawn)
   -- parts row
   line(0,paly-1,127,paly-1,5)
-  for p in all(pal) do
-   rectfill(p.x,paly+1,p.x+p.w-1,paly+9,1)
-   rect(p.x,paly+1,p.x+p.w-1,paly+9,p==hp and 7 or 13)
-   print(p.t,p.x+3,paly+3,7)
+  if look or mach then
+   local h="\151 back"
+   if(not mach and hot and lvof[hot.t]) h="\142 look inside  \151 back"
+   if(hot and hot.term and hot.no>0) h="\151 flip"
+   print(h,2,paly+3,6)
+  else
+   for p in all(pal) do chip(p) end
   end
+  chip(allc,mach)
   -- table
   cw=min(10,114\ncase)
   ry=sy
@@ -480,13 +690,25 @@ function _draw()
    for i,n in ipairs(ins) do c+=n.v[1]<<(i-1) end
    rect(12+c*cw,sy-1,12+c*cw+cw,126,10)
   end
+  if zd then
+   -- the part grows to fill
+   -- the board
+   local f,x,y=zt/6,zn.x,zn.y
+   local x0,y0,x1,y1=x-x*f,y+(8-y)*f,x+zn.w+(127-x-zn.w)*f,y+zn.h+(paly-2-y-zn.h)*f
+   rectfill(x0,y0,x1,y1,0)
+   rect(x0,y0,x1,y1,7)
+  end
   -- top line
   rectfill(0,0,127,6,won==1 and 3 or 1)
   local s=lv.." "..lname
-  if won==1 then
+  if mach then
+   s=lname..": "..mcount.." relays"
+  elseif look then
+   s=sub(crumb,-31)
+  elseif won==1 then
    s="solved! \142 next  \151 stay"
   elseif mode=="carry" then
-   s="\142 put down  \151 delete"
+   s=lvof[cn.t] and cx==px and cy==py and "\142 again to look inside" or "\142 put down  \151 delete"
   elseif mode=="wire" then
    s="\142 on a pin to join"
   elseif hk then
@@ -494,12 +716,57 @@ function _draw()
    if(not ho and hot.s[hk]) s..="  \151 cut"
    if(hot.no>0 and hot.term) s..=" \151 flip"
   elseif hot then
-   s=hot.d.ln..(hot.term and (hot.no>0 and "  \151 flip" or "") or "  \142 move \151 delete")
+   s=hot.d.ln..(hot.term and (hot.no>0 and "  \151 flip" or "") or lvof[hot.t] and "  \142\142 look inside" or "  \142 move \151 delete")
+  elseif hp==allc then
+   s="every relay  \142 show"
   elseif hp then
    s=types[hp.t].ln.."  \142 take"
   end
   print(s,1,1,7)
   spr(1,cx,cy)
+ end
+end
+
+-- a button in the parts row
+function chip(p,on)
+ rectfill(p.x,paly+1,p.x+p.w-1,paly+9,1)
+ rect(p.x,paly+1,p.x+p.w-1,paly+9,(on or p==hp) and 7 or 13)
+ print(p.t,p.x+3,paly+3,7)
+end
+
+-- every relay in the
+-- machine as a small picture,
+-- under the name of the part
+-- it is inside
+function drawall()
+ for n in all(nodes) do
+  if(n.term) drawn(n)
+ end
+ local x,y,g=24,11,0
+ for n,i in pairs(mtree) do g+=1 end
+ local function icon(n)
+  if(x>99) x=24 y+=7
+  local a=n.a or {}
+  local c=a[2]==1
+  line(x,y+1,x+4,c and y+4 or y+1,a[1]==1 and 10 or 6)
+  pset(x+5,y+1,n.v[1]==1 and 10 or 5)
+  pset(x+5,y+4,n.v[2]==1 and 10 or 5)
+  line(x+1,y+5,x+2,y+5,c and 9 or 4)
+  x+=7
+ end
+ for n in all(nodes) do
+  if n.t=="relay" then
+   icon(n)
+  elseif mtree[n] then
+   local w=#n.t*4+1
+   -- a part starts a new
+   -- line while there is room
+   if(x>24 and (g<9 or x+w>92)) x=24 y+=7
+   print(n.t,x,y,13)
+   x+=w
+   walk(mtree[n],icon)
+   x+=3
+  end
  end
 end
 __gfx__

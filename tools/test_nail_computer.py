@@ -6,7 +6,13 @@ starts unsolved, the answer key below solves it, and the nand level is also solv
 through the cursor the way a player would. Screens are saved as PNGs (and as rows of palette digits, the format of a
 cart's __label__) when a directory is given.
 
+It also checks looking inside a part, all the way down, and the screen that
+shows every relay.
+
 usage: python3 tools/test_nail_computer.py [screenshot-dir]
+       python3 tools/test_nail_computer.py --blueprints
+         (writes the answer key into the cart as the built-in inside of each
+         part, for when the player did not build it this session)
 """
 import os, subprocess, sys, tempfile, zlib, struct
 
@@ -18,6 +24,8 @@ PAL = ['000000', '1d2b53', '7e2553', '008751', 'ab5236', '5f574f', 'c2c3c7', 'ff
 TEST = r'''
 -- appended by tools/test_nail_computer.py
 _init()
+-- the save slot outlives a run: start from nothing
+dset(0,0) maxlv,sel=1,1
 local fails=0
 local function ok(c,m)
  if(not c) fails+=1 printh("FAIL "..m)
@@ -94,7 +102,7 @@ local sol={
   lamp(1,o(q))
  end,
  function(s,d)
-  local m=g("sel",50,30)
+  local m=g("select",50,30)
   m.s={o(s),o(m),o(d)}
   lamp(1,o(m))
  end,
@@ -108,9 +116,17 @@ for i=1,#lvs do
  for k=1,#outs do ok(#want[k]==ncase,"level "..i.." table width") end
  for l in all(text) do ok(#l<=30,"level "..i.." text width") end
  st="intro" shot("intro"..i)
+ if lvof[lname]==i then
+  ok(bps[lname],"a built-in "..lname)
+  if(bps[lname]) apply(bps[lname]) runtests() ok(pass,"built-in "..lname.." passes") loadlv(i)
+ end
  sol[i](unpack(ins))
  runtests()
  ok(pass,"level "..i.." answer passes")
+ local s=ser()
+ if(lvof[lname]==i) printh("bp "..lname.."|"..s)
+ loadlv(i) apply(s) runtests()
+ ok(pass and ser()==s,"level "..i.." saves and loads")
  printh("level "..i.." "..lname.." pass="..tostr(pass).." parts="..(#nodes-#ins-#outs))
  st="play" cx,cy=60,paly-6 findhot() shot("play"..i)
  if lname=="nand" then
@@ -152,6 +168,7 @@ ok(f.s[2] and f.s[2].n==r,"joined backwards")
 join(p,1,f,1)
 join(f,1,l,1)
 ok(pass and won==1,"nand solved by hand")
+ok(bps.nand==ser(),"kept the nand to look inside")
 shot("solved")
 X() ok(won==2,"x stays on the level")
 -- switches
@@ -183,6 +200,60 @@ set(d,1) set(s,1) set(s,0) set(d,0)
 ok(q.v[1]==1,"latch remembers 1")
 set(s,1) set(s,0) set(d,1)
 ok(q.v[1]==0,"latch remembers 0")
+-- look inside a part: press twice
+unwind() loadlv(5) st="play"
+local nd=g("nand",50,30,o(ins[1]),o(ins[1])) lamp(1,o(nd)) dirty=true play(false,false)
+ok(won==1,"not solved") X()
+local function anim() local i=0 while zd and i<20 do zstep() i+=1 end end
+at(nd.x+4,nd.y+4) O() ok(mode=="carry","picked up") O()
+ok(zd==1 and nd.x==50 and nd.y==30 and #nodes==3,"second press zooms, part stays put")
+zstep() zstep() zstep() shot("zoom")
+anim()
+ok(look and lname=="nand" and #stack==1,"inside nand")
+ok(ins[1].v[1]==0 and ins[2].v[1]==0 and outs[1].v[1]==1,"inside starts with the part's inputs")
+cx,cy=60,paly-4 findhot() shot("inside")
+local n0=#nodes
+at(nodes[#nodes].x+2,nodes[#nodes].y+2) O()
+ok(look and #nodes==n0 and mode==nil,"cannot pick up a part inside")
+X() anim() ok(not look and #stack==0,"x went back") zoomin(nd) anim()
+at(ins[1].x+2,ins[1].y+4) X() ok(ins[1].v[1]==1,"flip a switch inside")
+at(60,paly-4) X() anim()
+ok(not look and lname=="not" and #stack==0 and #nodes==3 and ins[1].v[1]==0,"back out")
+
+-- every relay
+unwind() loadlv(11) st="play" sol[11](unpack(ins)) runtests()
+at(allc.x+3,paly+4) O()
+ok(mach and mcount==54,"2-bit add is 54 relays, got "..tostr(mcount))
+local function chk(i,n)
+ for k,l in ipairs(i.outs) do ok(l.v[1]==n.v[k],"all: inside agrees with the part") end
+ for m,c in pairs(i.kids) do chk(c,m) end
+end
+for c=0,15 do
+ for k=1,4 do ins[k].v[1]=(c>>(k-1))&1 end
+ play(false,false)
+ for n,i in pairs(mtree) do chk(i,n) end
+end
+ins[2].v[1]=0 ins[3].v[1]=0 play(false,false) shot("all")
+at(60,40) O() ok(not mach,"closed")
+loadlv(13) sol[13](unpack(ins)) runtests() showall() play(false,false) ok(mcount==20,"1 of 4 is 20 relays") shot("all13") mach=false
+
+-- zoom all the way down
+unwind() loadlv(11) st="play" sol[11](unpack(ins)) runtests()
+ins[1].v[1]=1 ins[4].v[1]=1 settle()
+local function zin(i,name)
+ local n=nodes[i]
+ local v=n.v
+ zoomin(n) anim()
+ ok(lname==name,"inside "..name)
+ for k,l in ipairs(outs) do ok(l.v[1]==v[k],name.." inside agrees with outside") end
+end
+zin(9,"add3") shot("deep1") zin(6,"add") zin(6,"xor") zin(4,"or") shot("deep4") zin(4,"not") zin(3,"nand")
+ok(#stack==6,"six deep")
+cx,cy=60,paly-4 findhot() shot("deep6")
+showall() ok(mcount==2,"a nand is 2 relays") mach=false
+zoomout() anim() ok(lname=="not" and #stack==5,"one back")
+unwind()
+ok(lname=="2-bit add" and not look and #stack==0 and #nodes==9,"unwound")
 st="end" shot("end")
 printh("fails="..fails)
 '''
@@ -199,7 +270,9 @@ def write_png(path, rows, scale=4):
                            + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
 
 def main():
-    src = open(os.path.join(ROOT, 'carts', 'nail-computer.p8')).read()
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    cart = os.path.join(ROOT, 'carts', 'nail-computer.p8')
+    src = open(cart).read()
     # its own save slot, so the test does not unlock levels in the real game
     src = src.replace('andyreagan_nail_computer', 'andyreagan_nail_computer_test')
     i = src.index('__gfx__')
@@ -219,8 +292,17 @@ def main():
             i += 129
         else:
             keep.append(lines[i]); i += 1
-    print('\n'.join(l for l in keep if l.strip()))
-    if len(sys.argv) > 1:
+    if '--blueprints' in sys.argv:
+        # the answer key becomes the cart's built-in insides of each part
+        bp = [l[3:] for l in keep if l.startswith('bp ')]
+        real = open(cart).read()
+        a = real.index('bpdef=[[') + 8
+        open(cart, 'w').write(real[:a] + '\n'.join(bp) + real[real.index(']]', a):])
+        print('wrote', len(bp), 'blueprints')
+        return
+    print('\n'.join(l for l in keep if l.strip() and not l.startswith('bp ')))
+    if args:
+        sys.argv[1:] = args
         os.makedirs(sys.argv[1], exist_ok=True)
         for name, rows in shots.items():
             write_png(os.path.join(sys.argv[1], name + '.png'), rows)
